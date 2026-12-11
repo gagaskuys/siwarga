@@ -1,0 +1,25 @@
+/* Shared dashboard media and action polish. */
+.logout{width:100%;min-height:38px;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-start;gap:9px;border:0;border-radius:9px;background:transparent;line-height:1.3;white-space:normal;overflow:hidden;color:#c4d6cb;text-align:left;font-size:12px;cursor:pointer}
+.logout:hover{background:#ffffff15}
+.side-bottom,.bottom{flex-shrink:0}
+.sidebar .nav{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.camera-actions,.row-actions,.info-actions,.row{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.camera-actions .btn,.row-actions .btn,.info-actions .btn{min-height:30px;flex:0 0 auto}
+.camera-meta,.camera-meta>div:first-child,.gallery-foot,.card-foot{min-width:0}
+.camera-meta,.gallery-foot,.card-foot{flex-wrap:wrap}
+.camera-meta>div:first-child{flex:1 1 140px}
+.gallery-card img,.cards .card>img{cursor:zoom-in}
+.form-image-preview{display:block;max-width:100%;max-height:220px;object-fit:contain;margin-top:9px;border:1px solid #e5ebe5;border-radius:9px;background:#f4f7f3}
+.form-image-preview[hidden]{display:none}
+.preview .live{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:20px;background:#14261dcc;color:#fff;font-size:9px;z-index:1}
+.preview .live i{width:7px;height:7px;border-radius:50%;background:#43ad6a;box-shadow:0 0 0 3px #43ad6a1b}
+.preview .live.off i{background:#a6aaa7;box-shadow:none;animation:none}
+.media-lightbox{border:0;padding:0;background:transparent;max-width:min(96vw,1400px);max-height:96vh;overflow:visible}
+.media-lightbox::backdrop{background:rgba(10,20,14,.88);backdrop-filter:blur(3px)}
+.media-lightbox figure{position:relative;margin:0;display:grid;justify-items:center;gap:10px}
+.media-lightbox img{display:block;max-width:94vw;max-height:88vh;object-fit:contain;border-radius:8px;cursor:zoom-out}
+.media-lightbox figcaption{color:#fff;font:500 13px 'DM Sans',sans-serif;text-align:center}
+.media-lightbox-close{position:fixed;right:18px;top:14px;width:40px;height:40px;border:1px solid #ffffff55;border-radius:50%;background:#102219;color:#fff;font-size:25px;cursor:pointer}
+.live:not(.off) i{animation:camera-live-pulse 1.8s infinite}
+@keyframes camera-live-pulse{50%{box-shadow:0 0 0 6px #43ad6a25}}
+@media(max-width:760px){.sidebar .nav{overflow-y:auto}.logout{justify-content:center;min-height:40px;padding:10px 7px}.logout span:first-child:not(:last-child){display:inline}.camera-meta{align-items:flex-start}.row-actions,.info-actions,.row{justify-content:flex-start}}

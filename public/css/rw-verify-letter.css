@@ -1,0 +1,78 @@
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: #f2f5f1;
+    color: #20382a;
+    font:
+        14px system-ui,
+        sans-serif;
+}
+.card {
+    background: white;
+    border: 1px solid #e3ebe3;
+    border-radius: 15px;
+    padding: 28px;
+    width: min(460px, calc(100% - 32px));
+    box-shadow: 0 15px 45px #183b2410;
+}
+.mark {
+    height: 42px;
+    width: 42px;
+    border-radius: 12px;
+    background: #eef7ef;
+    color: #34794b;
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+}
+.status {
+    display: inline-block;
+    border-radius: 20px;
+    background: #edf8ef;
+    color: #317447;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-top: 19px;
+}
+.card h1 {
+    font-size: 22px;
+    margin: 12px 0 7px;
+}
+.card p {
+    color: #78867c;
+    line-height: 1.6;
+    font-size: 12px;
+}
+.rows {
+    border-top: 1px solid #edf0ec;
+    margin-top: 18px;
+    padding-top: 12px;
+}
+.row {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 8px 0;
+    font-size: 11px;
+}
+.row span {
+    color: #89958c;
+}
+.row b {
+    text-align: right;
+    color: #344a3a;
+}
+.code {
+    font:
+        700 12px ui-monospace,
+        monospace;
+    letter-spacing: 0.1em;
+}
+.foot {
+    font-size: 10px;
+    color: #9aa49c;
+    margin-top: 17px;
+}
