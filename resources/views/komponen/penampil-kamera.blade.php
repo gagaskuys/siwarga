@@ -52,6 +52,49 @@
             if (media !== document.fullscreenElement) media.style.objectFit = 'cover';
         });
     });
+    const refreshRecordingDurations = () => {
+        document.querySelectorAll('.camera-recording-status[data-started-at]').forEach((status) => {
+            const startedAt = Number(status.dataset.startedAt);
+            const timer = status.querySelector('.camera-recording-duration');
+            if (!startedAt || !timer) return;
+            const seconds = Math.max(0, Math.floor(Date.now() / 1000) - startedAt);
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const remainder = seconds % 60;
+            timer.textContent = hours > 0
+                ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+                : `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+        });
+    };
+    const refreshRecordingStatus = async () => {
+        for (const status of document.querySelectorAll('.camera-recording-status[data-status-url]')) {
+            try {
+                const response = await fetch(status.dataset.statusUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+                if (!response.ok) continue;
+                const data = await response.json();
+                status.dataset.startedAt = data.started_at || '';
+                const label = status.querySelector('[data-recording-label]');
+                const durationWrap = status.querySelector('[data-recording-duration-wrap]');
+                const form = status.closest('.camera-card, .cam-card')?.querySelector('[data-recording-form]');
+                const button = form?.querySelector('[data-recording-button]');
+                const names = { starting: 'sedang menyiapkan', recording: 'aktif', stopping: 'menyimpan rekaman', stopped: 'berhenti', error: data.error || 'kamera tidak dapat direkam' };
+                if (label) label.textContent = names[data.status] || 'berhenti';
+                if (durationWrap) durationWrap.hidden = data.status !== 'recording';
+                if (button) {
+                    button.textContent = data.status === 'recording' || data.status === 'stopping' ? '■ Berhenti rekam' : '● Rekam';
+                    button.classList.toggle('danger', data.status === 'recording' || data.status === 'stopping');
+                    button.disabled = data.status === 'starting' || data.status === 'stopping';
+                }
+                refreshRecordingDurations();
+            } catch (_) {
+                // Keep the last server-reported status when temporary polling fails.
+            }
+        }
+    };
+    refreshRecordingDurations();
+    window.setInterval(refreshRecordingDurations, 1000);
+    refreshRecordingStatus();
+    window.setInterval(refreshRecordingStatus, 3000);
 </script>
 @endonce
 

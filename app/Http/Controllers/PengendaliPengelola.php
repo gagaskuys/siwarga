@@ -7,6 +7,7 @@ use App\Models\RekamanKamera;
 use App\Models\InformasiLingkungan;
 use App\Models\Pengguna;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -39,6 +40,52 @@ class PengendaliPengelola extends Pengendali
         abort_unless(in_array($role, ['admin', 'rw', 'rt'], true) || $camera->peran_akses === 'all' || $camera->peran_akses === $role, 403);
 
         return redirect()->away($camera->alamatAliranPeramban());
+    }
+
+    public function ubahPerekaman(Kamera $camera, Request $request): RedirectResponse
+    {
+        abort_unless(in_array(auth()->user()->role, ['admin', 'rw'], true), 403);
+        abort_unless($request->user()->role !== 'rw' || $camera->aktif, 404);
+        $recorder = app(\App\Services\PengelolaRekamanCCTV::class);
+        if ($camera->status_perekam === 'recording' && $camera->pid_perekam) {
+            $recorder->hentikan($camera);
+            $message = 'Perintah berhenti diterima. Video sedang disimpan ke riwayat.';
+        } else {
+            $recorder->mulai($camera);
+            $camera->refresh();
+            $message = $camera->status_perekam === 'recording'
+                ? 'Perekaman CCTV dimulai dari stream kamera IP.'
+                : 'Perekaman gagal dimulai: '.$camera->kesalahan_perekam;
+        }
+
+        $section = in_array($request->input('active_section'), ['cctv', 'riwayat'], true)
+            ? $request->input('active_section')
+            : 'cctv';
+
+        return redirect()->route('dashboard')
+            ->with('active_section', $section)
+            ->with($camera->status_perekam === 'error' ? 'error' : 'success', $message);
+    }
+
+    public function statusRekamanKamera(Kamera $camera): JsonResponse
+    {
+        $user = auth()->user();
+        abort_unless(in_array($user->role, ['admin', 'rw'], true), 403);
+        abort_unless($user->role !== 'rw' || $camera->aktif, 404);
+
+        $recorder = app(\App\Services\PengelolaRekamanCCTV::class);
+        $recorder->sinkronkanKamera($camera);
+        $camera->refresh();
+        $startedAt = $camera->perekaman_dimulai_pada;
+
+        return response()->json([
+            'status' => $camera->status_perekam,
+            'error' => $camera->kesalahan_perekam,
+            'started_at' => $startedAt?->timestamp,
+            'duration_seconds' => $camera->status_perekam === 'recording' && $startedAt
+                ? max(0, now()->diffInSeconds($startedAt))
+                : 0,
+        ]);
     }
 
     public function simpanAnggota(Request $request): RedirectResponse
@@ -136,9 +183,16 @@ class PengendaliPengelola extends Pengendali
                 || $camera->peran_akses === $user->role
             ));
         abort_unless($hasAccess, 404);
-        abort_unless(Storage::disk('local')->exists($recording->jalur_berkas), 404);
+        $disk = Storage::disk('public')->exists($recording->jalur_berkas) ? 'public' : 'local';
+        abort_unless(Storage::disk($disk)->exists($recording->jalur_berkas), 404);
+        $file = Storage::disk($disk)->path($recording->jalur_berkas);
+        try {
+            app(\App\Services\PengelolaRekamanCCTV::class)->pastikanFormatPutar($file);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
 
-        return response()->file(Storage::disk('local')->path($recording->jalur_berkas), [
+        return response()->file($file, [
             'Content-Type' => $recording->tipe_mime,
             'Content-Disposition' => 'inline; filename="'.basename($recording->jalur_berkas).'"',
         ]);
@@ -159,7 +213,10 @@ class PengendaliPengelola extends Pengendali
 
     public function hapusRekamanKamera(RekamanKamera $recording): RedirectResponse
     {
-        $this->khususPengelola();
+        $user = auth()->user();
+        abort_unless(in_array($user?->role, ['admin', 'rw'], true), 403);
+        abort_unless($user->role !== 'rw' || $recording->kamera?->aktif, 404);
+        Storage::disk('public')->delete($recording->jalur_berkas);
         Storage::disk('local')->delete($recording->jalur_berkas);
         $recording->delete();
 

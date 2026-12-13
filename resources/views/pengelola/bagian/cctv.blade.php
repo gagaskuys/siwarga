@@ -5,7 +5,7 @@
                                 <h1>CCTV &amp; Pemantauan</h1>
                                 <p>Atur sumber streaming kamera dan tentukan peran yang dapat mengakses.</p>
                             </div>
-                            <div class="actions"><button class="btn light" onclick="openModal('camera-recording-modal')">＋ Unggah riwayat video</button><button class="btn" onclick="openCamera()">＋ Tambah kamera</button></div>
+                            <div class="actions"><button class="btn light" type="button" data-jump="riwayat">Riwayat</button><button class="btn" onclick="openCamera()">＋ Tambah kamera</button></div>
                         </div>
                         <div class="panel">
                             <div class="panel-head">
@@ -38,10 +38,10 @@
                                         @endif
                                         <div class="live {{ $camera->aktif ? '' : 'off' }}"><i></i>{{ $camera->aktif ? 'LIVE' : 'OFFLINE' }}</div>
                                     </div>
-                                    @include('komponen.riwayat-kamera', ['camera' => $camera])
                                     <div class="camera-meta">
                                         <div><b>{{ $camera->nama }}</b><small>{{ $camera->lokasi }} · Akses: {{ $camera->peran_akses === 'all' ? 'Semua peran' : strtoupper($camera->peran_akses) }}</small></div>
                                         <div class="camera-actions">
+                                            <form method="POST" action="{{ route('admin.cameras.recording.toggle', $camera) }}" data-recording-form>@csrf<input type="hidden" name="active_section" value="cctv"><button class="btn {{ $camera->status_perekam === 'recording' ? 'danger' : '' }} small" data-recording-button type="submit" {{ !$camera->aktif || !$camera->url_aliran ? 'disabled' : '' }}>{{ $camera->status_perekam === 'recording' ? '■ Berhenti rekam' : '● Rekam' }}</button></form>
                                             <button type="button" class="btn secondary small" onclick="editCamera(this)" data-camera="{{ json_encode($camera, JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_TAG|JSON_HEX_AMP) }}">
                                                 Edit kamera
                                             </button>
@@ -50,13 +50,20 @@
                                             </form>
                                         </div>
                                     </div>
-                                    <small style="display:block;padding:0 14px 10px;color:#77857a">
-                                        Rekaman otomatis:
-                                        @if(!$camera->aktif) mati (kamera dinonaktifkan)
-                                        @elseif($camera->status_perekam === 'recording') aktif
-                                        @elseif($camera->status_perekam === 'error') {{ $camera->kesalahan_perekam }}
-                                        @else sedang disiapkan
-                                        @endif
+                                    <small class="camera-recording-status" data-status-url="{{ route('cameras.recordings.status', $camera) }}" data-started-at="{{ $camera->perekaman_dimulai_pada?->timestamp ?? '' }}" style="display:block;padding:0 14px 10px;color:#77857a">
+                                        Status rekaman:
+                                        <span data-recording-label>
+                                            @if(!$camera->aktif)
+                                                mati (kamera dinonaktifkan)
+                                            @elseif($camera->status_perekam === 'recording')
+                                                aktif
+                                            @elseif($camera->status_perekam === 'error')
+                                                {{ $camera->kesalahan_perekam }}
+                                            @else
+                                                berhenti
+                                            @endif
+                                        </span>
+                                        <span data-recording-duration-wrap @if($camera->status_perekam !== 'recording') hidden @endif>· Durasi <time class="camera-recording-duration">00:00</time></span>
                                     </small>
                                 </article>
                                 @endforeach

@@ -18,7 +18,6 @@
                                 <div class="live off"><i></i>OFFLINE</div>
                                 @endif
                             </div>
-                            @include('komponen.riwayat-kamera', ['camera' => $camera])
                             <div class="card-content">
                                 <small>Kamera area umum</small>
                                 <h3>{{ $camera->nama }}</h3>

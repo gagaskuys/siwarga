@@ -20,34 +20,163 @@ class PengelolaRekamanCCTV
 
     public function sinkronkanKamera(Kamera $camera): void
     {
+        $state = $this->bacaStatusWorker($camera);
         if (! $camera->aktif || ! filled($camera->url_aliran)) {
-            $this->hentikan($camera);
-            $this->imporSegmen($camera, true);
-
-            return;
-        }
-
-        $this->imporSegmen($camera);
-        if ($camera->pid_perekam && $this->prosesMasihAktif((int) $camera->pid_perekam)) {
-            $camera->update(['status_perekam' => 'recording', 'kesalahan_perekam' => null]);
-
-            return;
-        }
-
-        $camera->update(['pid_perekam' => null, 'status_perekam' => 'starting']);
-        try {
-            $binary = (string) config('services.ffmpeg.binary', 'ffmpeg');
-            $check = (new Process([$binary, '-version']))->setTimeout(8);
-            if ($check->run() !== 0) {
-                throw new \RuntimeException('FFmpeg tidak ditemukan. Pasang FFmpeg dan atur FFMPEG_BINARY.');
+            if (in_array($state['state'] ?? null, ['starting', 'recording', 'stopping'], true)) {
+                $this->hentikan($camera);
             }
-            $pid = $this->jalankan($this->argumenFfmpeg($camera));
+
+            return;
+        }
+
+        if (in_array($state['state'] ?? null, ['starting', 'recording', 'stopping'], true)) {
+            $statusPath = $this->direktoriWorker($camera).DIRECTORY_SEPARATOR.'status.json';
+            $statusIsStale = is_file($statusPath) && filemtime($statusPath) < now()->subSeconds(15)->timestamp;
+            if ($statusIsStale) {
+                $stopPath = $this->direktoriWorker($camera).DIRECTORY_SEPARATOR.'stop.flag';
+                $stopRequested = is_file($stopPath);
+                $output = $state['output'] ?? null;
+                $outputIsIdle = ! $output || ! is_file($output) || filemtime($output) < now()->subSeconds(5)->timestamp;
+
+                if ($stopRequested && $outputIsIdle) {
+                    $camera->update(['pid_perekam' => null, 'status_perekam' => 'stopped', 'kesalahan_perekam' => null]);
+                    $this->imporRekaman($camera, $output, true);
+                    @unlink($stopPath);
+
+                    return;
+                }
+
+                $camera->update([
+                    'pid_perekam' => (int) ($state['pid'] ?? 0) ?: null,
+                    'status_perekam' => $stopRequested ? 'stopping' : 'error',
+                    'kesalahan_perekam' => $stopRequested ? null : 'Worker CCTV berhenti memperbarui status. Coba hentikan lalu mulai ulang rekaman.',
+                ]);
+
+                return;
+            }
+
+            $workerState = $state['state'];
+            $visibleState = $camera->status_perekam === 'stopping' && in_array($workerState, ['starting', 'recording'], true)
+                ? 'stopping'
+                : $workerState;
             $camera->update([
-                'pid_perekam' => $pid,
-                'status_perekam' => 'recording',
-                'perekaman_dimulai_pada' => now(),
+                'pid_perekam' => (int) ($state['pid'] ?? 0) ?: null,
+                'status_perekam' => $visibleState,
                 'kesalahan_perekam' => null,
             ]);
+
+            return;
+        }
+
+        if (($state['state'] ?? null) === 'error') {
+            $camera->update([
+                'pid_perekam' => null,
+                'status_perekam' => 'error',
+                'kesalahan_perekam' => $state['error'] ?? 'Worker rekaman gagal.',
+            ]);
+
+            return;
+        }
+
+        if ($camera->pid_perekam || in_array($camera->status_perekam, ['recording', 'starting', 'stopping'], true)) {
+            $camera->update(['pid_perekam' => null, 'status_perekam' => 'stopped']);
+            $this->imporRekaman($camera, $state['output'] ?? null);
+        }
+
+    }
+
+    public function mulai(Kamera $camera): void
+    {
+        if (! $camera->aktif || ! filled($camera->url_aliran)) {
+            throw new \RuntimeException('Aktifkan kamera dan pastikan URL stream sudah diatur sebelum merekam.');
+        }
+
+        $state = $this->bacaStatusWorker($camera);
+        if (in_array($state['state'] ?? null, ['starting', 'recording', 'stopping'], true)) {
+            $statusPath = $this->direktoriWorker($camera).DIRECTORY_SEPARATOR.'status.json';
+            $stale = is_file($statusPath) && filemtime($statusPath) < now()->subSeconds(15)->timestamp;
+            if (! $stale) {
+                $camera->update([
+                    'pid_perekam' => (int) ($state['pid'] ?? 0) ?: null,
+                    'status_perekam' => $state['state'],
+                    'kesalahan_perekam' => null,
+                ]);
+
+                return;
+            }
+
+            // A dead worker leaves status.json behind. Import its last valid file,
+            // then clear the stale marker so Start can create a fresh worker.
+            $this->imporRekaman($camera, $state['output'] ?? null, true);
+            @unlink($this->direktoriWorker($camera).DIRECTORY_SEPARATOR.'stop.flag');
+            @unlink($statusPath);
+            $camera->update(['pid_perekam' => null, 'status_perekam' => 'stopped', 'kesalahan_perekam' => null]);
+        }
+
+        try {
+        $worker = $this->binaryPython();
+        $this->siapkanDirektoriWorker($camera);
+        $directory = $this->direktoriWorker($camera);
+        $recordingDirectory = Storage::disk('public')->path('cctv-recordings/auto/'.$camera->id);
+        Storage::disk('public')->makeDirectory('cctv-recordings/auto/'.$camera->id);
+        $session = now()->format('Ymd_His_u').'_'.uniqid();
+        $output = $recordingDirectory.DIRECTORY_SEPARATOR.'kamera_'.$camera->id.'_'.$session.'.mp4';
+        $job = [
+            'camera_id' => $camera->id,
+            'url' => $camera->alamatAliranPeramban(),
+            'output' => $output,
+            'status' => $directory.DIRECTORY_SEPARATOR.'status.json',
+            'stop' => $directory.DIRECTORY_SEPARATOR.'stop.flag',
+            'log' => $directory.DIRECTORY_SEPARATOR.'opencv.log',
+            'started_at' => now()->toIso8601String(),
+        ];
+        @unlink($job['stop']);
+        @unlink($job['status']);
+        @unlink($job['log']);
+        file_put_contents($directory.DIRECTORY_SEPARATOR.'job.json', json_encode($job, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+        $script = base_path('scripts/cctv_recorder.py');
+        $launcher = new Process([$worker, $script, $directory.DIRECTORY_SEPARATOR.'job.json']);
+        $launcher->setWorkingDirectory(base_path());
+        $launcher->setTimeout(10);
+        $commandLine = $launcher->getCommandLine();
+        $windowsRoot = getenv('SystemRoot') ?: 'C:\\Windows';
+        $shell = Process::fromShellCommandline('start "" /B '.$commandLine.' >NUL 2>&1');
+        $shell->setWorkingDirectory(base_path());
+        $shell->setTimeout(8);
+        $environment = getenv();
+        $environment = is_array($environment) ? $environment : [];
+        $shell->setEnv(array_merge($environment, [
+            'SystemRoot' => $windowsRoot,
+            'WINDIR' => $windowsRoot,
+            'PATH' => getenv('PATH') ?: ($windowsRoot.'\\System32;'.$windowsRoot),
+            'TEMP' => getenv('TEMP') ?: sys_get_temp_dir(),
+            'TMP' => getenv('TMP') ?: sys_get_temp_dir(),
+        ]));
+        $camera->update(['pid_perekam' => null, 'status_perekam' => 'starting', 'kesalahan_perekam' => null]);
+
+            $shell->mustRun();
+            $deadline = microtime(true) + 12;
+            do {
+                usleep(250_000);
+                $state = $this->bacaStatusWorker($camera);
+                if (($state['state'] ?? null) === 'recording') {
+                    $camera->update([
+                        'pid_perekam' => (int) ($state['pid'] ?? 0) ?: null,
+                        'status_perekam' => 'recording',
+                        'perekaman_dimulai_pada' => now(),
+                        'kesalahan_perekam' => null,
+                    ]);
+
+                    return;
+                }
+                if (($state['state'] ?? null) === 'error') {
+                    throw new \RuntimeException($state['error'] ?? 'OpenCV gagal membuka stream kamera.');
+                }
+            } while (microtime(true) < $deadline);
+
+            $state = $this->bacaStatusWorker($camera);
+            throw new \RuntimeException($state['error'] ?? 'Worker rekaman tidak merespons. Periksa instalasi Python dan OpenCV.');
         } catch (Throwable $exception) {
             $camera->update([
                 'pid_perekam' => null,
@@ -59,139 +188,128 @@ class PengelolaRekamanCCTV
 
     public function hentikan(Kamera $camera): void
     {
-        $pid = (int) $camera->pid_perekam;
-        if ($pid > 0) {
-            try {
-                if (PHP_OS_FAMILY === 'Windows') {
-                    (new Process(['taskkill.exe', '/PID', (string) $pid, '/T', '/F']))->setTimeout(8)->run();
-                } elseif (function_exists('posix_kill')) {
-                    @posix_kill($pid, SIGTERM);
-                }
-            } catch (Throwable) {
-                // Continue and clear the stale process state.
+        $directory = $this->direktoriWorker($camera);
+        $state = $this->bacaStatusWorker($camera);
+        if (in_array($state['state'] ?? null, ['recording', 'starting', 'stopping'], true)) {
+            if (($state['state'] ?? null) !== 'stopping') {
+                $camera->update(['status_perekam' => 'stopping']);
             }
-        }
-
-        $camera->update(['pid_perekam' => null, 'status_perekam' => 'stopped', 'kesalahan_perekam' => null]);
-    }
-
-    private function argumenFfmpeg(Kamera $camera): array
-    {
-        $directory = 'camera-recordings/auto/'.$camera->id;
-        Storage::disk('local')->makeDirectory($directory);
-        $outputPattern = Storage::disk('local')->path($directory.DIRECTORY_SEPARATOR.'camera_'.$camera->id.'_%Y%m%d_%H%M%S.mp4');
-        $segmentSeconds = max(60, (int) config('services.ffmpeg.segment_seconds', 300));
-
-        return [
-            (string) config('services.ffmpeg.binary', 'ffmpeg'),
-            '-hide_banner', '-loglevel', 'error', '-nostdin',
-            '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_at_eof', '1', '-reconnect_delay_max', '10',
-            '-f', 'mpjpeg', '-i', (string) $camera->alamatAliranPeramban(),
-            '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '28', '-pix_fmt', 'yuv420p',
-            '-f', 'segment', '-segment_time', (string) $segmentSeconds, '-reset_timestamps', '1', '-strftime', '1',
-            '-segment_format', 'mp4', $outputPattern,
-        ];
-    }
-
-    private function jalankan(array $command): int
-    {
-        if (PHP_OS_FAMILY === 'Windows') {
-            $existingPids = $this->daftarIdProsesFfmpeg();
-            $commandLine = (new Process($command))->getCommandLine();
-            $launcher = Process::fromShellCommandline('start "" /B '.$commandLine);
-            $launcher->setTimeout(10);
-            $launcher->mustRun();
-
-            for ($attempt = 0; $attempt < 30; $attempt++) {
-                usleep(200_000);
-                $newPids = array_values(array_diff($this->daftarIdProsesFfmpeg(), $existingPids));
-                if ($newPids !== []) {
-                    $pid = (int) end($newPids);
-                    usleep(1_000_000);
-                    if ($this->prosesMasihAktif($pid)) {
-                        return $pid;
-                    }
-
-                    throw new \RuntimeException('FFmpeg berhenti saat membuka stream. Periksa server IP Webcam dan jaringan kamera.');
-                }
-            }
-
-            throw new \RuntimeException('FFmpeg tidak berhasil dijalankan. Periksa alamat stream dan izin jaringan kamera.');
-        }
-
-        $commandLine = implode(' ', array_map('escapeshellarg', $command));
-        $process = Process::fromShellCommandline('nohup '.$commandLine.' >/dev/null 2>&1 </dev/null & echo $!');
-        $process->setTimeout(10);
-        $process->mustRun();
-        $pid = (int) trim($process->getOutput());
-        if ($pid < 1) {
-            throw new \RuntimeException('FFmpeg tidak berhasil dijalankan.');
-        }
-
-        return $pid;
-    }
-
-    private function prosesMasihAktif(int $pid): bool
-    {
-        if ($pid < 1) {
-            return false;
-        }
-        if (PHP_OS_FAMILY === 'Windows') {
-            return in_array($pid, $this->daftarIdProsesFfmpeg(), true);
-        }
-
-        return function_exists('posix_kill') && @posix_kill($pid, 0);
-    }
-
-    /** @return list<int> */
-    private function daftarIdProsesFfmpeg(): array
-    {
-        $process = (new Process(['tasklist.exe', '/FI', 'IMAGENAME eq ffmpeg.exe', '/FO', 'CSV', '/NH']))->setTimeout(5);
-        if ($process->run() !== 0) {
-            return [];
-        }
-
-        preg_match_all('/^"ffmpeg\.exe","(\d+)"/mi', $process->getOutput(), $matches);
-
-        return array_map('intval', $matches[1] ?? []);
-    }
-
-    private function imporSegmen(Kamera $camera, bool $includeRecent = false): void
-    {
-        $directory = 'camera-recordings/auto/'.$camera->id;
-        $disk = Storage::disk('local');
-        if (! $disk->exists($directory)) {
+            file_put_contents($directory.DIRECTORY_SEPARATOR.'stop.flag', 'stop');
             return;
         }
 
-        $probe = (string) config('services.ffmpeg.probe_binary', 'ffprobe');
-        $minimumAge = $includeRecent ? 0 : max(60, (int) config('services.ffmpeg.segment_seconds', 300) + 30);
-        foreach ($disk->files($directory) as $path) {
-            if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'mp4' || $disk->lastModified($path) > now()->subSeconds($minimumAge)->timestamp) {
-                continue;
-            }
-            if (RekamanKamera::where('jalur_berkas', $path)->exists()) {
-                continue;
-            }
+        $camera->update([
+            'pid_perekam' => null,
+            'status_perekam' => ($state['state'] ?? null) === 'error' ? 'error' : 'stopped',
+            'kesalahan_perekam' => $state['error'] ?? null,
+        ]);
+        if (($state['state'] ?? null) === 'stopped') {
+            $this->imporRekaman($camera, $state['output'] ?? null);
+        }
+    }
 
-            $fullPath = $disk->path($path);
-            try {
-                $result = (new Process([$probe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', $fullPath]))
-                    ->setTimeout(10);
-                if ($result->run() !== 0 || ! is_numeric(trim($result->getOutput()))) {
-                    continue;
-                }
-                $recordedAt = Carbon::createFromTimestamp($disk->lastModified($path));
-                RekamanKamera::create([
-                    'kamera_id' => $camera->id,
-                    'judul' => 'Rekaman otomatis · '.$camera->nama.' · '.$recordedAt->format('d M Y H:i'),
-                    'jalur_berkas' => $path,
-                    'tipe_mime' => 'video/mp4',
-                    'direkam_pada' => $recordedAt,
-                ]);
-            } catch (Throwable) {
-                // Leave unreadable or incomplete files out of the history.
+    public function durasi(Kamera $camera): int
+    {
+        if (! $camera->perekaman_dimulai_pada || $camera->status_perekam !== 'recording') {
+            return 0;
+        }
+
+        return max(0, now()->diffInSeconds($camera->perekaman_dimulai_pada));
+    }
+
+    public function pastikanFormatPutar(string $path): void
+    {
+        $process = new Process([$this->binaryPython(), base_path('scripts/cctv_recorder.py'), '--ensure-browser-mp4', $path]);
+        $process->setWorkingDirectory(base_path())->setTimeout(180);
+        if ($process->run() !== 0) {
+            throw new \RuntimeException(trim($process->getErrorOutput()) ?: 'Video belum dapat disiapkan untuk browser.');
+        }
+    }
+
+    private function binaryPython(): string
+    {
+        foreach ([
+            config('services.python.binary', 'python'),
+            'C:\\laragon\\bin\\python\\python-3.10\\python.exe',
+            'python',
+        ] as $candidate) {
+            if (is_file($candidate)) {
+                return $candidate;
             }
+        }
+
+        if (trim((string) shell_exec('where python 2>NUL')) !== '') {
+            return 'python';
+        }
+
+        throw new \RuntimeException('Python tidak ditemukan. Atur PYTHON_BINARY ke python.exe Laragon.');
+    }
+
+    private function direktoriWorker(Kamera $camera): string
+    {
+        return storage_path('app/private/cctv-recorder/'.$camera->id);
+    }
+
+    private function siapkanDirektoriWorker(Kamera $camera): void
+    {
+        $directory = $this->direktoriWorker($camera);
+        if (! is_dir($directory) && ! mkdir($directory, 0775, true) && ! is_dir($directory)) {
+            throw new \RuntimeException('Folder kontrol worker rekaman tidak dapat dibuat.');
+        }
+    }
+
+    private function bacaStatusWorker(Kamera $camera): array
+    {
+        $path = $this->direktoriWorker($camera).DIRECTORY_SEPARATOR.'status.json';
+        if (! is_file($path)) {
+            return [];
+        }
+
+        $state = json_decode((string) @file_get_contents($path), true);
+
+        return is_array($state) ? $state : [];
+    }
+
+    private function imporRekaman(Kamera $camera, ?string $fullPath, bool $validate = false): void
+    {
+        if (! $fullPath || ! is_file($fullPath)) {
+            return;
+        }
+
+        $disk = Storage::disk('public');
+        $base = $disk->path('cctv-recordings/auto/'.$camera->id);
+        $relative = ltrim(str_replace('\\', '/', substr($fullPath, strlen($base))), '/');
+        $path = 'cctv-recordings/auto/'.$camera->id.'/'.$relative;
+        if (! $disk->exists($path) || RekamanKamera::where('jalur_berkas', $path)->exists()) {
+            return;
+        }
+
+        if (filesize($disk->path($path)) < 1) {
+            return;
+        }
+        if ($validate && ! $this->validMp4($disk->path($path))) {
+            return;
+        }
+
+        $recordedAt = Carbon::createFromTimestamp($disk->lastModified($path));
+        RekamanKamera::create([
+            'kamera_id' => $camera->id,
+            'judul' => 'Rekaman CCTV · '.$camera->nama.' · '.$recordedAt->format('d M Y H:i'),
+            'jalur_berkas' => $path,
+            'tipe_mime' => 'video/mp4',
+            'direkam_pada' => $recordedAt,
+        ]);
+    }
+
+    private function validMp4(string $path): bool
+    {
+        try {
+            $process = new Process([$this->binaryPython(), base_path('scripts/cctv_recorder.py'), '--validate', $path]);
+            $process->setWorkingDirectory(base_path())->setTimeout(8);
+
+            return $process->run() === 0;
+        } catch (Throwable) {
+            return false;
         }
     }
 }

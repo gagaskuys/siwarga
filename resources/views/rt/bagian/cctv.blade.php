@@ -28,7 +28,6 @@
                                     @endif
                                     <div class="live {{ $camera->aktif ? '' : 'off' }}"><i></i>{{ $camera->aktif && $camera->url_aliran ? 'LIVE' : 'OFFLINE' }}</div>
                                 </div>
-                                @include('komponen.riwayat-kamera', ['camera' => $camera])
                                 <div class="cam-foot"><b>{{ $camera->nama }}</b><small>{{ $camera->lokasi }} · akses RT penuh</small></div>
                             </article>
                             @empty

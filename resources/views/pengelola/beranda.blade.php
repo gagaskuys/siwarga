@@ -86,6 +86,7 @@
                     @include('pengelola.bagian.peran', ['role' => 'rt', 'title' => 'Data RT'])
                     @include('pengelola.bagian.peran', ['role' => 'warga', 'title' => 'Data Warga & KK'])
                     @include('pengelola.bagian.cctv')
+                    @include('komponen.bagian-riwayat-kamera')
                     @include('pengelola.bagian.informasi')
                     @include('pengelola.bagian.galeri')
                 </div>
@@ -211,59 +212,6 @@
             </form>
         </dialog>
 
-        <dialog class="modal" id="camera-recording-modal">
-            <form method="POST" id="camera-recording-form" action="{{ route('admin.cameras.recordings.store') }}" enctype="multipart/form-data">
-                @csrf
-                <div class="modal-head">
-                    <h2>Unggah riwayat video CCTV</h2>
-                    <button type="button" onclick="closeModal('camera-recording-modal')">×</button>
-                </div>
-                <div class="modal-body">
-                    <div class="formgrid">
-                        <div class="form-field full">
-                            <label>Kamera *</label>
-                            <select class="control" name="kamera_id" id="camera-recording-camera" required>
-                                <option value="">Pilih kamera</option>
-                                @foreach($cameras as $camera)
-                                <option value="{{ $camera->id }}">{{ $camera->nama }} · {{ $camera->lokasi }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="form-field full"><label>Judul rekaman *</label><input class="control" name="judul" maxlength="160" required placeholder="Contoh: Rekaman gerbang pagi" /></div>
-                        <div class="form-field full"><label>Waktu rekaman *</label><input class="control" type="datetime-local" name="direkam_pada" value="{{ now()->format('Y-m-d\\TH:i') }}" required /></div>
-                        <div class="form-field full"><label>File video (MP4, WebM, MOV) *</label><input class="control" type="file" name="video" accept="video/mp4,video/webm,video/quicktime" required /><small>Unggah video yang direkam dari aplikasi IP Webcam atau perangkat CCTV.</small></div>
-                    </div>
-                </div>
-                <div class="modal-foot"><button type="button" class="btn secondary" onclick="closeModal('camera-recording-modal')">Batal</button><button class="btn">Simpan video</button></div>
-            </form>
-        </dialog>
-
-        <dialog class="modal" id="edit-camera-recording-modal">
-            <form method="POST" id="edit-camera-recording-form" action="">
-                @csrf
-                @method('PATCH')
-                <div class="modal-head">
-                    <h2>Edit riwayat video</h2>
-                    <button type="button" onclick="closeModal('edit-camera-recording-modal')">×</button>
-                </div>
-                <div class="modal-body">
-                    <div class="formgrid">
-                        <div class="form-field full">
-                            <label>Kamera *</label>
-                            <select class="control" id="edit-recording-camera" name="kamera_id" required>
-                                @foreach($cameras as $camera)
-                                <option value="{{ $camera->id }}">{{ $camera->nama }} · {{ $camera->lokasi }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="form-field full"><label>Judul rekaman *</label><input class="control" id="edit-recording-title" name="judul" maxlength="160" required /></div>
-                        <div class="form-field full"><label>Waktu rekaman *</label><input class="control" type="datetime-local" id="edit-recording-at" name="direkam_pada" required /></div>
-                    </div>
-                </div>
-                <div class="modal-foot"><button type="button" class="btn secondary" onclick="closeModal('edit-camera-recording-modal')">Batal</button><button class="btn">Simpan perubahan</button></div>
-            </form>
-        </dialog>
-
         <dialog class="modal" id="post-modal">
             <form method="POST" id="post-form" enctype="multipart/form-data" action="{{ route('admin.posts.store') }}">
                 <input type="hidden" name="_token" value="{{ csrf_token() }}" /><input
@@ -318,6 +266,7 @@
                 rt: "Data RT",
                 warga: "Warga & KK",
                 cctv: "CCTV & Pemantauan",
+                riwayat: "Riwayat Rekaman CCTV",
                 informasi: "Informasi & Jadwal",
                 galeri: "Galeri",
             };
@@ -420,20 +369,6 @@
                 document.getElementById("camera-title").textContent = "Ubah pengaturan kamera";
                 for (const key of ["nama", "lokasi", "url_aliran", "peran_akses", "aktif"])
                     document.getElementById("c-" + key).value = c[key] ?? "";
-            }
-            function editCameraRecording(button) {
-                const form = document.getElementById("edit-camera-recording-form");
-                form.action = "{{ url('/admin/cameras/rekaman') }}/" + button.dataset.recording;
-                document.getElementById("edit-recording-camera").value = button.dataset.camera;
-                document.getElementById("edit-recording-title").value = button.dataset.title;
-                document.getElementById("edit-recording-at").value = button.dataset.recordedAt;
-                openModal("edit-camera-recording-modal");
-            }
-            function openCameraRecordingUpload(cameraId) {
-                const form = document.getElementById("camera-recording-form");
-                form.reset();
-                document.getElementById("camera-recording-camera").value = cameraId;
-                openModal("camera-recording-modal");
             }
             function openPost(type) {
                 const f = document.getElementById("post-form");

@@ -85,6 +85,7 @@
                 @include('rw.bagian.kasus')
 
                 @include('rw.bagian.cctv')
+                @include('komponen.bagian-riwayat-kamera')
 
                 @include('rw.bagian.informasi')
 
@@ -275,6 +276,7 @@
                 surat: "Verifikasi Surat",
                 kasus: "Laporan & Tamu",
                 cctv: "Live CCTV",
+                riwayat: "Riwayat Rekaman CCTV",
                 informasi: "Informasi",
                 galeri: "Galeri",
                 profil: "Perubahan Data",

@@ -2,10 +2,8 @@
 
 return [
 
-    'ffmpeg' => [
-        'binary' => env('FFMPEG_BINARY', 'ffmpeg'),
-        'probe_binary' => env('FFPROBE_BINARY', 'ffprobe'),
-        'segment_seconds' => (int) env('CCTV_RECORDING_SEGMENT_SECONDS', 300),
+    'python' => [
+        'binary' => env('PYTHON_BINARY', 'python'),
     ],
 
     /*

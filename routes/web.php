@@ -23,6 +23,7 @@ Route::post('/midtrans/notifikasi', [PengendaliMidtrans::class, 'terimaNotifikas
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [PengendaliAutentikasi::class, 'arahkanBeranda'])->name('dashboard');
     Route::get('/cctv/rekaman/{recording}', [PengendaliPengelola::class, 'tampilkanRekamanKamera'])->name('cameras.recordings.show');
+    Route::get('/cameras/{camera}/recording/status', [PengendaliPengelola::class, 'statusRekamanKamera'])->name('cameras.recordings.status');
     Route::get('/cameras/{camera}/stream', [App\Http\Controllers\PengendaliPengelola::class, 'alirkanKamera'])->name('cameras.stream');
     Route::post('/logout', [PengendaliAutentikasi::class, 'keluar'])->name('logout');
     Route::get('/keuangan/{entry}/bukti', [PengendaliWarga::class, 'tampilkanBuktiPembayaran'])->name('finance.payment-proof');
@@ -30,6 +31,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/pengurus/perubahan-data/{change}/reject', [PengendaliPerubahanProfil::class, 'tolak'])->name('profile-changes.reject');
 
     Route::prefix('rw')->name('rw.')->group(function () {
+        Route::post('/cctv/{camera}/rekam', [PengendaliPengelola::class, 'ubahPerekaman'])->name('cameras.recording.toggle');
+        Route::delete('/cctv/rekaman/{recording}', [PengendaliPengelola::class, 'hapusRekamanKamera'])->name('cameras.recordings.destroy');
         Route::post('/program-iuran', [PengendaliProgramIuran::class, 'simpan'])->name('dues-programs.store');
         Route::patch('/program-iuran/{program}', [PengendaliProgramIuran::class, 'perbarui'])->name('dues-programs.update');
         Route::delete('/program-iuran/{program}', [PengendaliProgramIuran::class, 'hapus'])->name('dues-programs.destroy');
@@ -83,6 +86,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/warga/pengaduan', [PengendaliWarga::class, 'laporkanKasus'])->name('resident.cases.store');
 
     Route::prefix('admin')->name('admin.')->group(function () {
+        Route::post('/cameras/{camera}/rekam', [PengendaliPengelola::class, 'ubahPerekaman'])->name('cameras.recording.toggle');
         Route::post('/members', [PengendaliPengelola::class, 'simpanAnggota'])->name('members.store');
         Route::put('/members/{user}', [PengendaliPengelola::class, 'perbaruiAnggota'])->name('members.update');
         Route::delete('/members/{user}', [PengendaliPengelola::class, 'hapusAnggota'])->name('members.destroy');
